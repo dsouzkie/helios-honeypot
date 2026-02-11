@@ -115,6 +115,21 @@
       </p>
       <p class="muted"><b>User-Agent:</b> {{ e.user_agent }}</p>
 
+      <div style="margin-top:12px;padding:12px;background:#1a1a2e;border:1px solid #38bdf8;border-radius:10px;">
+        <b style="color:#38bdf8;">Exact Input (what was typed):</b>
+        <div style="margin-top:6px;font-family:monospace;font-size:14px;color:#fbbf24;word-break:break-all;">
+          {{ e.attacker_action.exact_input }}
+        </div>
+        {% if e.attacker_action.typed_fields %}
+        <div style="margin-top:8px;">
+          {% for k, v in e.attacker_action.typed_fields.items() %}
+          <div style="margin-top:4px;"><span class="muted">{{ k }}:</span> <span
+              style="color:#f0abfc;font-family:monospace;">{{ v }}</span></div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
       <div style="margin-top:10px;">
         <div class="muted" style="margin-bottom:6px;"><b>Raw tags (detector codes):</b></div>
         {% for t in (e.rule_matches or []) %}

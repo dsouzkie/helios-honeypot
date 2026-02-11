@@ -1,4 +1,5 @@
 import io
+from urllib.parse import unquote_plus, parse_qs
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -87,22 +88,19 @@ def bucket_details(bucket: str) -> dict:
 
 
 def parse_form_body(body_sample: str) -> dict:
-    """
-    Lightweight parsing for typical x-www-form-urlencoded bodies.
-    If body isn't urlencoded, returns {}.
-    """
+    """Parse x-www-form-urlencoded body and URL-decode values."""
     if not body_sample:
         return {}
     if "=" not in body_sample:
         return {}
 
     out = {}
-    # handle both "a=b&c=d" and "a=b"
     parts = body_sample.split("&")
     for p in parts[:50]:
         if "=" in p:
             k, v = p.split("=", 1)
-            k, v = k.strip(), v.strip()
+            k = unquote_plus(k.strip())
+            v = unquote_plus(v.strip())
             if k:
                 out[k] = v
     return out
@@ -111,16 +109,33 @@ def parse_form_body(body_sample: str) -> dict:
 def build_attacker_action(method: str, path: str, query: str, body_sample: str):
     """
     Human-friendly: what attacker likely did on the website.
+    Extracts and URL-decodes the exact input the attacker typed.
     """
     full_url = f"{PUBLIC_SITE_URL}{path}"
     if query:
         full_url += f"?{query}"
 
     if method.upper() == "GET":
+        # Extract query parameters as decoded key=value pairs
+        typed = {}
+        if query:
+            parsed = parse_qs(query, keep_blank_values=True)
+            for k, vals in parsed.items():
+                typed[k] = vals[0] if len(vals) == 1 else ", ".join(vals)
+
+        # Build a plain-text summary of what was typed
+        exact_input = ""
+        if typed:
+            parts = [f"{k} = {v}" for k, v in typed.items()]
+            exact_input = "; ".join(parts)
+        else:
+            exact_input = f"Visited {path}"
+
         return {
             "action_type": "Clicked / Visited URL",
             "exact_action": full_url,
-            "typed_fields": {},
+            "typed_fields": typed,
+            "exact_input": exact_input,
         }
 
     fields = parse_form_body(body_sample or "")
@@ -131,10 +146,18 @@ def build_attacker_action(method: str, path: str, query: str, body_sample: str):
         else:
             redacted[k] = v
 
+    # Build a plain-text summary
+    if redacted:
+        parts = [f"{k} = {v}" for k, v in redacted.items()]
+        exact_input = "; ".join(parts)
+    else:
+        exact_input = body_sample[:200] if body_sample else "(empty body)"
+
     return {
         "action_type": "Submitted Form / Sent Data",
         "exact_action": full_url,
         "typed_fields": redacted,
+        "exact_input": exact_input,
     }
 
 
@@ -515,14 +538,20 @@ def event_pdf(event_id: int):
     y -= 18
 
     c.setFont("Helvetica-Bold", 12)
-    c.drawString(x, y, "Attacker Action (What was typed/clicked)")
+    c.drawString(x, y, "Exact Input (what was typed)")
+    y -= 14
+    c.setFont("Helvetica", 10)
+    y = pdf_wrap_text(c, e["attacker_action"]["exact_input"], x, y, maxw, 12)
+    if e["attacker_action"]["typed_fields"]:
+        for k, v in e["attacker_action"]["typed_fields"].items():
+            y = pdf_wrap_text(c, f"  {k}: {v}", x + 12, y, maxw - 12, 12)
+    y -= 10
+
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(x, y, "Attacker Action")
     y -= 14
     c.setFont("Helvetica", 10)
     y = pdf_wrap_text(c, f"{e['attacker_action']['action_type']}: {e['attacker_action']['exact_action']}", x, y, maxw, 12)
-    if e["attacker_action"]["typed_fields"]:
-        y = pdf_wrap_text(c, "Submitted fields:", x, y, maxw, 12)
-        for k, v in e["attacker_action"]["typed_fields"].items():
-            y = pdf_wrap_text(c, f"- {k}: {v}", x + 12, y, maxw - 12, 12)
     y -= 10
 
     c.setFont("Helvetica-Bold", 12)
@@ -684,6 +713,12 @@ def full_analysis_report_pdf():
 
         c.setFont("Helvetica", 10)
         y = pdf_wrap_text(c, f"Request: {e['method']} {e['path']}?{e['query']}", x, y, maxw, 12)
+
+        # exact input (decoded)
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(x, y, "Exact input:")
+        c.setFont("Helvetica", 10)
+        y = pdf_wrap_text(c, f"  {e['attacker_action']['exact_input']}", x + 72, y, maxw - 72, 12)
 
         # action
         c.setFont("Helvetica-Bold", 10)
