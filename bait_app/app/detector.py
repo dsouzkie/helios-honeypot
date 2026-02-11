@@ -1,6 +1,7 @@
 import hashlib
 import time
 from typing import List, Tuple, Dict
+from urllib.parse import unquote_plus
 from .attack_dict import ATTACKS
 
 # In-memory behavior tracking (per-session request/login counters).
@@ -184,8 +185,13 @@ def _safe_pattern_checks(method: str, path: str, query: str, body: str, user_age
     Enhanced with comprehensive real-world patterns.
     Returns (codes, evidence).
     """
-    blob = f"{method} {path}?{query}\nUA:{user_agent}\n{body}"
-    upper = (blob or "").upper()
+    raw_blob = f"{method} {path}?{query}\nUA:{user_agent}\n{body}"
+    blob = unquote_plus(raw_blob)
+    upper = blob.upper()
+
+    # SSRF checks exclude User-Agent to avoid false positives (e.g. 'Windows NT 10.0')
+    ssrf_blob = unquote_plus(f"{method} {path}?{query}\n{body}")
+    ssrf_upper = ssrf_blob.upper()
 
     codes: List[str] = []
     evidence: Dict[str, str] = {}
@@ -224,15 +230,15 @@ def _safe_pattern_checks(method: str, path: str, query: str, body: str, user_age
             evidence["CMDI"] = f"Command injection pattern: {pat}"
             break
 
-    # --- SSRF ---
+    # --- SSRF (check against ssrf_blob to exclude UA) ---
     ssrf_pat = ""
     for target in _SSRF_TARGETS:
-        if target in upper or target in blob:
+        if target in ssrf_upper or target in ssrf_blob:
             ssrf_pat = target
             break
     if not ssrf_pat:
         for prefix in _SSRF_172_PREFIXES:
-            if prefix in blob:
+            if prefix in ssrf_blob:
                 ssrf_pat = prefix
                 break
     if ssrf_pat:
@@ -304,7 +310,7 @@ def analyze_request(ip: str, method: str, path: str, query: str, body: str, user
       - evidence: dict mapping each code to a human-readable evidence string
     """
 
-    blob = f"{method} {path}?{query}\nUA:{user_agent}\n{body}"
+    blob = unquote_plus(f"{method} {path}?{query}\nUA:{user_agent}\n{body}")
     evidence: Dict[str, str] = {}
 
     # 1) Safe demo markers (SQLI_TEST, XSS_TEST, etc.)
