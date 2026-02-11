@@ -1,0 +1,176 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <title>Events - Helios Honeypot</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: Arial;
+      margin: 0;
+      background: #0b1220;
+      color: #e5e7eb
+    }
+
+    .nav {
+      padding: 14px 18px;
+      background: #020617;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0
+    }
+
+    .nav a {
+      color: #7dd3fc;
+      text-decoration: none;
+      font-weight: 700;
+      margin-left: 12px
+    }
+
+    .wrap {
+      max-width: 1200px;
+      margin: 18px auto;
+      padding: 0 16px
+    }
+
+    .card {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+      padding: 14px
+    }
+
+    .muted {
+      color: #94a3b8;
+      font-size: 13px
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid #1e293b;
+      padding: 8px;
+      font-size: 13px;
+      vertical-align: top
+    }
+
+    th {
+      color: #cbd5e1;
+      text-align: left
+    }
+
+    .pill {
+      display: inline-block;
+      background: #1f2937;
+      border: 1px solid #334155;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      margin: 2px 4px 0 0
+    }
+
+    input {
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #1e293b;
+      background: #0b1220;
+      color: #e5e7eb;
+      width: 320px
+    }
+
+    button {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 0;
+      background: #38bdf8;
+      color: #020617;
+      font-weight: 900;
+      cursor: pointer
+    }
+
+    .btnlink {
+      display: inline-block;
+      background: #38bdf8;
+      color: #020617;
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-weight: 900;
+      text-decoration: none;
+      font-size: 12px
+    }
+  </style>
+</head>
+
+<body>
+  <div class="nav">
+    <div><b>HELIOS</b> <span style="color:#38bdf8"><b>EVENTS</b></span></div>
+    <div>
+      <a href="/">Overview</a>
+      <a href="/events">Events</a>
+      <a href="/analysis-report.pdf">Download Full Analysis PDF</a>
+      <form action="/clear-logs" method="POST" style="display:inline;margin:0;"
+        onsubmit="return confirm('Delete ALL logged events? This cannot be undone.')">
+        <button type="submit"
+          style="background:#ef4444;color:#fff;border:0;padding:6px 12px;border-radius:10px;font-weight:700;cursor:pointer;font-size:13px;">Clear
+          All Logs</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
+      <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <input name="q" value="{{ q }}" placeholder="Search by IP / path / user-agent">
+        <button>Search</button>
+        <span class="muted">Showing latest 200</span>
+      </form>
+    </div>
+
+    <div class="card" style="margin-top:12px;">
+      <table>
+        <tr>
+          <th>ID</th>
+          <th>Time</th>
+          <th>IP</th>
+          <th>Method</th>
+          <th>Path</th>
+          <th>Sev</th>
+          <th>Attack Types</th>
+          <th>PDF</th>
+        </tr>
+
+        {% for e in rows %}
+        <tr>
+          <td><a style="color:#7dd3fc" href="/event/{{ e.id }}">{{ e.id }}</a></td>
+          <td>{{ e.ts }}</td>
+          <td>{{ e.source_ip }}</td>
+          <td>{{ e.method }}</td>
+          <td>{{ e.path }}</td>
+          <td>{{ e.severity }}</td>
+          <td>
+            {% if e.bucket_names and e.bucket_names|length > 0 %}
+            {% for name in e.bucket_names %}
+            <span class="pill">{{ name }}</span>
+            {% endfor %}
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td>
+            <a class="btnlink" href="/event/{{ e.id }}/report.pdf">Download</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</body>
+
+</html>

@@ -1,0 +1,265 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <title>Helios Honeypot Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial;
+      margin: 0;
+      background: #0b1220;
+      color: #e5e7eb
+    }
+
+    .nav {
+      padding: 14px 18px;
+      background: #020617;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0
+    }
+
+    .nav a {
+      color: #7dd3fc;
+      text-decoration: none;
+      font-weight: 700;
+      margin-left: 12px
+    }
+
+    .wrap {
+      max-width: 1200px;
+      margin: 18px auto;
+      padding: 0 16px
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px
+    }
+
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1.2fr .8fr;
+      gap: 12px;
+      margin-top: 12px
+    }
+
+    .card {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+      padding: 14px
+    }
+
+    .muted {
+      color: #94a3b8;
+      font-size: 13px
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid #1e293b;
+      padding: 8px;
+      font-size: 13px
+    }
+
+    th {
+      color: #cbd5e1;
+      text-align: left
+    }
+
+    .pill {
+      display: inline-block;
+      background: #1f2937;
+      border: 1px solid #334155;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      margin: 2px 4px 0 0
+    }
+
+    .btnlink {
+      display: inline-block;
+      background: #38bdf8;
+      color: #020617;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-weight: 900;
+      text-decoration: none;
+      font-size: 13px
+    }
+
+    @media(max-width:1000px) {
+      .grid {
+        grid-template-columns: 1fr 1fr
+      }
+
+      .grid2 {
+        grid-template-columns: 1fr
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="nav">
+    <div><b>HELIOS</b> <span style="color:#38bdf8"><b>HONEYPOT DASHBOARD</b></span></div>
+    <div>
+      <a href="/">Overview</a>
+      <a href="/events">Events</a>
+      <a href="/analysis-report.pdf">Download Full Analysis PDF</a>
+      <a href="http://localhost:8080" target="_blank">Open Website</a>
+      <form action="/clear-logs" method="POST" style="display:inline;margin:0;"
+        onsubmit="return confirm('Delete ALL logged events? This cannot be undone.')">
+        <button type="submit"
+          style="background:#ef4444;color:#fff;border:0;padding:6px 12px;border-radius:10px;font-weight:700;cursor:pointer;font-size:13px;">Clear
+          All Logs</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="wrap">
+
+    <!-- KPIs -->
+    <div class="grid">
+      <div class="card">
+        <div class="muted">Total Events</div>
+        <div style="font-size:26px;font-weight:900">{{ total_events }}</div>
+      </div>
+      <div class="card">
+        <div class="muted">Last 24h Events</div>
+        <div style="font-size:26px;font-weight:900">{{ last_24h }}</div>
+      </div>
+      <div class="card">
+        <div class="muted">High Severity (≥7)</div>
+        <div style="font-size:26px;font-weight:900">{{ high_sev }}</div>
+      </div>
+      <div class="card">
+        <div class="muted">System Status</div>
+        <div style="font-size:16px;font-weight:900;color:#22c55e">Running</div>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid2">
+      <div class="card">
+        <h3>Attack types (10 fixed categories)</h3>
+        <canvas id="attackChart"></canvas>
+      </div>
+      <div class="card">
+        <h3>Severity distribution</h3>
+        <canvas id="sevChart"></canvas>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Events per hour (last 24h)</h3>
+        <canvas id="timeChart"></canvas>
+      </div>
+      <div class="card">
+        <h3>Top IPs</h3>
+        <table>
+          <tr>
+            <th>IP</th>
+            <th>Count</th>
+            <th>Last</th>
+          </tr>
+          {% for r in top_ips %}
+          <tr>
+            <td>{{ r.source_ip }}</td>
+            <td>{{ r.cnt }}</td>
+            <td>{{ r.last_ts }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+
+    <!-- Recent -->
+    <div class="card" style="margin-top:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <h3 style="margin:0;">Recent Events</h3>
+        <a class="btnlink" href="/analysis-report.pdf">Download Full Analysis PDF</a>
+      </div>
+
+      <table style="margin-top:10px;">
+        <tr>
+          <th>ID</th>
+          <th>Time</th>
+          <th>IP</th>
+          <th>Path</th>
+          <th>Sev</th>
+          <th>Attack Types</th>
+          <th>PDF</th>
+        </tr>
+        {% for e in recent %}
+        <tr>
+          <td><a style="color:#7dd3fc" href="/event/{{ e.id }}">{{ e.id }}</a></td>
+          <td>{{ e.ts }}</td>
+          <td>{{ e.source_ip }}</td>
+          <td>{{ e.path }}</td>
+          <td>{{ e.severity }}</td>
+          <td>
+            {% if e.bucket_names and e.bucket_names|length > 0 %}
+            {% for name in e.bucket_names %}
+            <span class="pill">{{ name }}</span>
+            {% endfor %}
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td>
+            <a class="btnlink" href="/event/{{ e.id }}/report.pdf">Download</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+
+  </div>
+
+  <script>
+    const bucketLabels = {{ bucket_labels | tojson }};
+    const bucketValues = {{ bucket_values | tojson }};
+
+    new Chart(document.getElementById("attackChart"), {
+      type: "bar",
+      data: { labels: bucketLabels, datasets: [{ data: bucketValues }] },
+      options: { responsive: true, plugins: { legend: { display: false } } }
+    });
+
+    const sevLabels = {{ sev_labels | tojson }};
+    const sevValues = {{ sev_values | tojson }};
+
+    new Chart(document.getElementById("sevChart"), {
+      type: "bar",
+      data: { labels: sevLabels, datasets: [{ data: sevValues }] },
+      options: { responsive: true, plugins: { legend: { display: false } } }
+    });
+
+    const tLabels = {{ timeline_labels | tojson }};
+    const tValues = {{ timeline_values | tojson }};
+
+    new Chart(document.getElementById("timeChart"), {
+      type: "line",
+      data: { labels: tLabels, datasets: [{ data: tValues, tension: 0.3 }] },
+      options: { responsive: true }
+    });
+  </script>
+
+</body>
+
+</html>

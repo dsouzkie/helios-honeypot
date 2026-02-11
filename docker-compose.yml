@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: honeypot
+      POSTGRES_PASSWORD: honeypot
+      POSTGRES_DB: honeypot
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  bait_app:
+    build: ./bait_app
+    environment:
+      DATABASE_URL: postgresql+psycopg://honeypot:honeypot@db:5432/honeypot
+    depends_on:
+      - db
+    ports:
+      - "8080:8000"
+
+  dashboard:
+    build: ./dashboard
+    environment:
+      DATABASE_URL: postgresql+psycopg://honeypot:honeypot@db:5432/honeypot
+    depends_on:
+      - db
+    ports:
+      - "8001:8000"
+
+volumes:
+  pgdata:
