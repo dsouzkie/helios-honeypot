@@ -70,6 +70,7 @@ BASE = """
     <a href="/pricing">Pricing</a>
     <a href="/support">Support</a>
     <a href="/help">Docs</a>
+    <a href="/search">Search</a>
     <a href="/about">About</a>
     <a href="/contact">Contact</a>
     <a href="/account/login">Login</a>
@@ -101,14 +102,20 @@ async def capture(request: Request, call_next):
 
     request = Request(request.scope, receive)
 
-    ip = request.client.host if request.client else "unknown"
+    client_ip = request.client.host if request.client else "unknown"
     ua = request.headers.get("user-agent", "")
     path = request.url.path
     query = request.url.query or ""
-    sk = session_key(ip, ua)
+    sk = session_key(client_ip, ua)
 
-    codes, severity, evidence = analyze_request(ip, request.method, path, query, body, ua)
-
+    codes, severity, evidence, sub_attacks = analyze_request(
+        client_ip or "unknown",
+        request.method,
+        path,
+        query,
+        body,
+        ua
+    )
     # Decide when to log (broad logging for honeypot)
     should_log = bool(codes) or (severity >= 2) or path.startswith(
         ("/admin", "/account", "/search", "/support", "/api", "/tools", "/help")
@@ -119,11 +126,13 @@ async def capture(request: Request, call_next):
         headers_dict = dict(request.headers)
         if evidence:
             headers_dict["_matched_evidence"] = evidence
+        if sub_attacks and sub_attacks["hits"]:
+            headers_dict["_sub_attacks"] = sub_attacks
 
         db = SessionLocal()
         try:
             db.add(AttackEvent(
-                source_ip=ip,
+                source_ip=client_ip,
                 method=request.method,
                 path=path,
                 query=query,

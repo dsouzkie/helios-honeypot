@@ -248,6 +248,34 @@ def normalize_event_row(row):
     buckets = map_codes_to_buckets(rule_matches)
     headers = row.headers or {}
     matched_evidence = headers.get("_matched_evidence", {})
+    sub_attacks_data = headers.get("_sub_attacks", {})
+
+    # Resolve sub-attack details
+    sub_details = []
+    if sub_attacks_data:
+        hits = sub_attacks_data.get("hits", [])
+        evidence_map = sub_attacks_data.get("evidence", {})
+        
+        for sid in hits:
+            # Find definition in ATTACKS
+            found = None
+            for main in ATTACKS.values():
+                for sub in main.get("sub_attacks", []):
+                    if sub["id"] == sid:
+                        found = sub
+                        break
+                if found:
+                    break
+            
+            if found:
+                sub_details.append({
+                    "name": found["sub_name"],
+                    "description": found["description"],
+                    "why": found["why_attacker_uses_it"],
+                    "impact": found["impact"],
+                    "prevention": found["prevention"],
+                    "evidence": evidence_map.get(sid, "-")
+                })
 
     return {
         "id": int(row.id),
@@ -264,8 +292,9 @@ def normalize_event_row(row):
         "bucket_names": [bucket_display_name(b) for b in buckets],
         "buckets": buckets,
 
-        # evidence (what triggered each detection)
+        # evidence
         "matched_evidence": matched_evidence,
+        "sub_attacks": sub_details,
         "headers": headers,
         "body_sample": row.body_sample or "",
 
@@ -328,7 +357,7 @@ def index(request: Request):
         """)).all()
 
         recent_rows = db.execute(text("""
-            SELECT id, ts, source_ip, method, path, severity, rule_matches
+            SELECT id, ts, source_ip, method, path, severity, rule_matches, headers
             FROM attack_events
             ORDER BY id DESC
             LIMIT 20
@@ -367,6 +396,29 @@ def index(request: Request):
     for r in recent_rows:
         buckets = map_codes_to_buckets(r.rule_matches or [])
         pretty = [bucket_display_name(b) for b in buckets]
+
+        # Resolve sub-attack names for pills
+        sub_details = []
+        headers = r.headers or {}
+        sub_attacks_data = headers.get("_sub_attacks", {})
+        if sub_attacks_data:
+            sa_hits = sub_attacks_data.get("hits", [])
+            sa_evidence = sub_attacks_data.get("evidence", {})
+            for sid in sa_hits:
+                found = None
+                for main in ATTACKS.values():
+                    for sub in main.get("sub_attacks", []):
+                        if sub["id"] == sid:
+                            found = sub
+                            break
+                    if found:
+                        break
+                if found:
+                    sub_details.append({
+                        "name": found["sub_name"],
+                        "evidence": sa_evidence.get(sid, "-"),
+                    })
+
         recent.append({
             "id": int(r.id),
             "ts": fmt_ts(r.ts),
@@ -375,6 +427,7 @@ def index(request: Request):
             "severity": int(r.severity or 0),
             "rule_matches": r.rule_matches or [],
             "bucket_names": pretty,
+            "sub_attacks": sub_details,
         })
 
     return templates.TemplateResponse("index.html", {
@@ -406,7 +459,7 @@ def events(request: Request, q: str = ""):
         if q.strip():
             like = f"%{q.strip()}%"
             rows = db.execute(text("""
-                SELECT id, ts, source_ip, method, path, severity, rule_matches
+                SELECT id, ts, source_ip, method, path, severity, rule_matches, headers
                 FROM attack_events
                 WHERE source_ip ILIKE :like OR path ILIKE :like OR user_agent ILIKE :like
                 ORDER BY id DESC
@@ -414,7 +467,7 @@ def events(request: Request, q: str = ""):
             """), {"like": like}).all()
         else:
             rows = db.execute(text("""
-                SELECT id, ts, source_ip, method, path, severity, rule_matches
+                SELECT id, ts, source_ip, method, path, severity, rule_matches, headers
                 FROM attack_events
                 ORDER BY id DESC
                 LIMIT 200
@@ -426,6 +479,29 @@ def events(request: Request, q: str = ""):
     for r in rows:
         buckets = map_codes_to_buckets(r.rule_matches or [])
         pretty = [bucket_display_name(b) for b in buckets]
+
+        # Resolve sub-attack names for pills
+        sub_details = []
+        headers = r.headers or {}
+        sub_attacks_data = headers.get("_sub_attacks", {})
+        if sub_attacks_data:
+            hits = sub_attacks_data.get("hits", [])
+            evidence_map = sub_attacks_data.get("evidence", {})
+            for sid in hits:
+                found = None
+                for main in ATTACKS.values():
+                    for sub in main.get("sub_attacks", []):
+                        if sub["id"] == sid:
+                            found = sub
+                            break
+                    if found:
+                        break
+                if found:
+                    sub_details.append({
+                        "name": found["sub_name"],
+                        "evidence": evidence_map.get(sid, "-"),
+                    })
+
         clean.append({
             "id": int(r.id),
             "ts": fmt_ts(r.ts),
@@ -435,6 +511,7 @@ def events(request: Request, q: str = ""):
             "severity": int(r.severity or 0),
             "rule_matches": r.rule_matches or [],
             "bucket_names": pretty,
+            "sub_attacks": sub_details,
         })
 
     return templates.TemplateResponse("events.html", {
@@ -476,6 +553,7 @@ def event_detail(request: Request, event_id: int):
         "rule_matches": e["rule_matches"],
         "bucket_names": e["bucket_names"],
         "matched_evidence": e["matched_evidence"],
+        "sub_attacks": e["sub_attacks"],
 
         "body_sample": e["body_sample"],
 
@@ -578,17 +656,38 @@ def event_pdf(event_id: int):
             y = pdf_wrap_text(c, f"- {name}", x, y, maxw, 12)
     else:
         y = pdf_wrap_text(c, "- None / low confidence", x, y, maxw, 12)
-    y -= 10
-
-    # Trigger details (matched evidence)
-    if e["matched_evidence"]:
-        c.setFont("Helvetica-Bold", 12)
-        c.drawString(x, y, "Trigger Details (what matched)")
-        y -= 14
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(x, y, "Trigger Details (what matched)")
+    y -= 14
+    if not e["rule_matches"]:
+        c.setFont("Helvetica", 10)
+        c.drawString(x, y, "No specific pattern matched.")
+        y -= 12
+    else:
         c.setFont("Helvetica", 10)
         for code, ev_text in e["matched_evidence"].items():
             y = pdf_wrap_text(c, f"- {code}: {ev_text}", x, y, maxw, 12)
-        y -= 10
+    y -= 10
+
+    # Sub-Attacks Section
+    if e["sub_attacks"]:
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(x, y, "Sub-Attack Breakdown")
+        y -= 14
+        for sub in e["sub_attacks"]:
+            c.setFont("Helvetica-Bold", 10)
+            c.drawString(x, y, f"- {sub['name']}")
+            y -= 12
+            c.setFont("Helvetica", 10)
+            y = pdf_wrap_text(c, f"  Evidence: {sub['evidence']}", x + 12, y, maxw - 12, 12)
+            y = pdf_wrap_text(c, f"  Description: {sub['description']}", x + 12, y, maxw - 12, 12)
+            y = pdf_wrap_text(c, f"  Intent: {sub['why']}", x + 12, y, maxw - 12, 12)
+            y = pdf_wrap_text(c, f"  Impact: {sub['impact']}", x + 12, y, maxw - 12, 12)
+            y = pdf_wrap_text(c, "  Prevention:", x + 12, y, maxw - 12, 12)
+            for p in sub["prevention"]:
+                y = pdf_wrap_text(c, f"    * {p}", x + 24, y, maxw - 24, 12)
+            y -= 6
+    y -= 4
 
     c.setFont("Helvetica-Bold", 12)
     c.drawString(x, y, "Detailed Analysis + Preventive Measures")
@@ -763,6 +862,28 @@ def full_analysis_report_pdf():
         c.setFont("Helvetica", 10)
         y = pdf_wrap_text(c, e["replay_curl"], x + 12, y, maxw - 12, 12)
 
+        # sub-attacks highlight
+        if e["sub_attacks"]:
+            c.setFont("Helvetica-Bold", 10)
+            c.drawString(x, y, "Sub-Attacks Detected:")
+            y -= 12
+            c.setFont("Helvetica", 10)
+            for sub in e["sub_attacks"]:
+                if y < 140:
+                    c.showPage()
+                    y = h - 60
+                c.setFont("Helvetica-Bold", 10)
+                y = pdf_wrap_text(c, f"• {sub['name']}", x + 12, y, maxw - 12, 12)
+                c.setFont("Helvetica", 10)
+                y = pdf_wrap_text(c, f"  Evidence: {sub['evidence']}", x + 20, y, maxw - 20, 12)
+                y = pdf_wrap_text(c, f"  Description: {sub['description']}", x + 20, y, maxw - 20, 12)
+                y = pdf_wrap_text(c, f"  Why attacker uses it: {sub['why']}", x + 20, y, maxw - 20, 12)
+                y = pdf_wrap_text(c, f"  Impact: {sub['impact']}", x + 20, y, maxw - 20, 12)
+                y = pdf_wrap_text(c, "  Prevention:", x + 20, y, maxw - 20, 12)
+                for p in sub["prevention"]:
+                    y = pdf_wrap_text(c, f"    - {p}", x + 28, y, maxw - 28, 12)
+                y -= 4
+
         # prevention highlights
         if e["buckets"]:
             d = bucket_details(e["buckets"][0])
@@ -795,10 +916,10 @@ def full_analysis_report_pdf():
 
 @app.post("/clear-logs")
 def clear_logs():
-    """Delete all events from the database."""
+    """Delete all events and reset ID sequence to 1."""
     db = SessionLocal()
     try:
-        db.execute(text("DELETE FROM attack_events"))
+        db.execute(text("TRUNCATE attack_events RESTART IDENTITY"))
         db.commit()
     finally:
         db.close()

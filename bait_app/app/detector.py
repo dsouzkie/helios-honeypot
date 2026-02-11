@@ -302,12 +302,45 @@ def _behavior_checks(ip: str, ua: str, method: str, path: str) -> Tuple[List[str
     return codes, evidence
 
 
-def analyze_request(ip: str, method: str, path: str, query: str, body: str, user_agent: str) -> Tuple[List[str], int, Dict[str, str]]:
+def _check_sub_attacks(main_codes: List[str], text_blob: str) -> Tuple[List[str], List[str], Dict[str, str]]:
+    """
+    For each detected main attack code, check if any defined sub-attacks match.
+    Returns:
+      - sub_attack_hits: list of unique sub-attack IDs
+      - sub_attack_labels: list of unique sub-attack names
+      - sub_attack_evidence: dict mapping sub-attack ID -> matched snippet
+    """
+    hits = []
+    labels = []
+    evidence = {}
+    upper_blob = text_blob.upper()
+
+    for code in main_codes:
+        if code not in ATTACKS:
+            continue
+            
+        subs = ATTACKS[code].get("sub_attacks", [])
+        for sub in subs:
+            # Check if sub-attack pattern is in the request
+            # We use the same URL-decoded blob as the main detector
+            pat = sub.get("pattern", "")
+            if pat and pat.upper() in upper_blob:
+                sid = sub["id"]
+                if sid not in hits:
+                    hits.append(sid)
+                    labels.append(sub["sub_name"])
+                    evidence[sid] = f"Matched sub-attack pattern: {pat}"
+
+    return hits, labels, evidence
+
+
+def analyze_request(ip: str, method: str, path: str, query: str, body: str, user_agent: str) -> Tuple[List[str], int, Dict[str, str], Dict[str, any]]:
     """
     Returns:
       - codes: list of attack codes (SQLI, XSS, TRAVERSAL, BRUTE_FORCE, DOS, ...)
       - severity: max severity based on attack_dict.py
       - evidence: dict mapping each code to a human-readable evidence string
+      - sub_attacks: dict containing hits, labels, and evidence for sub-attacks
     """
 
     blob = unquote_plus(f"{method} {path}?{query}\nUA:{user_agent}\n{body}")
@@ -350,5 +383,15 @@ def analyze_request(ip: str, method: str, path: str, query: str, body: str, user
             codes.append(c)
     evidence.update(behavior_ev)
 
+    # 6) Sub-attack detection (extension)
+    # We pass the same URL-decoded blob used for main detection
+    sub_hits, sub_labels, sub_evidence = _check_sub_attacks(codes, blob)
+    
+    sub_attacks_data = {
+        "hits": sub_hits,
+        "labels": sub_labels,
+        "evidence": sub_evidence
+    }
+
     severity = compute_severity(codes)
-    return codes, severity, evidence
+    return codes, severity, evidence, sub_attacks_data

@@ -203,6 +203,7 @@
           <th>Path</th>
           <th>Sev</th>
           <th>Attack Types</th>
+          <th>Sub-Attacks</th>
           <th>PDF</th>
         </tr>
         {% for e in recent %}
@@ -216,6 +217,15 @@
             {% if e.bucket_names and e.bucket_names|length > 0 %}
             {% for name in e.bucket_names %}
             <span class="pill">{{ name }}</span>
+            {% endfor %}
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if e.sub_attacks and e.sub_attacks|length > 0 %}
+            {% for sub in e.sub_attacks %}
+            <span class="pill" style="background:#f472b6;color:#3f0c2a;">{{ sub.name }}</span>
             {% endfor %}
             {% else %}
             <span class="muted">—</span>
